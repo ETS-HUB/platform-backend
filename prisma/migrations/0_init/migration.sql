@@ -2,28 +2,55 @@
 CREATE SCHEMA IF NOT EXISTS "public";
 
 -- CreateEnum
-CREATE TYPE IF NOT EXISTS "Role" AS ENUM ('STUDENT', 'ADMIN', 'RECRUITER', 'TUTOR');
+CREATE TYPE "Role" AS ENUM ('STUDENT', 'ADMIN', 'RECRUITER', 'TUTOR');
 
 -- CreateEnum
-CREATE TYPE IF NOT EXISTS "LearningStyle" AS ENUM ('VISUAL', 'READING', 'HANDS_ON');
+CREATE TYPE "LearningStyle" AS ENUM ('VISUAL', 'READING', 'HANDS_ON');
 
 -- CreateEnum
-CREATE TYPE IF NOT EXISTS "ExperienceLevel" AS ENUM ('BEGINNER', 'INTERMEDIATE', 'ADVANCED');
+CREATE TYPE "ExperienceLevel" AS ENUM ('BEGINNER', 'INTERMEDIATE', 'ADVANCED');
 
 -- CreateEnum
-CREATE TYPE IF NOT EXISTS "Difficulty" AS ENUM ('EASY', 'MEDIUM', 'HARD');
+CREATE TYPE "Difficulty" AS ENUM ('EASY', 'MEDIUM', 'HARD');
 
 -- CreateEnum
-CREATE TYPE IF NOT EXISTS "ContentBlockType" AS ENUM ('TEXT', 'VIDEO', 'CODE', 'IMAGE', 'RESOURCE_LINK', 'PROJECT');
+CREATE TYPE "ContentBlockType" AS ENUM ('TEXT', 'VIDEO', 'CODE', 'IMAGE', 'RESOURCE_LINK', 'PROJECT');
 
 -- CreateEnum
-CREATE TYPE IF NOT EXISTS "ResourceType" AS ENUM ('VIDEO', 'ARTICLE', 'EXERCISE', 'DOCUMENTATION', 'TUTORIAL');
+CREATE TYPE "ResourceType" AS ENUM ('VIDEO', 'ARTICLE', 'EXERCISE', 'DOCUMENTATION', 'TUTORIAL');
 
 -- CreateEnum
-CREATE TYPE IF NOT EXISTS "AssignmentType" AS ENUM ('PROJECT', 'EXERCISE', 'QUIZ');
+CREATE TYPE "AssignmentType" AS ENUM ('PROJECT', 'EXERCISE', 'QUIZ');
 
 -- CreateEnum
-CREATE TYPE IF NOT EXISTS "SubmissionStatus" AS ENUM ('PENDING', 'SUBMITTED', 'IN_REVIEW', 'APPROVED', 'REJECTED', 'RESUBMIT');
+CREATE TYPE "SubmissionStatus" AS ENUM ('PENDING', 'SUBMITTED', 'IN_REVIEW', 'APPROVED', 'REJECTED', 'RESUBMIT');
+
+-- CreateEnum
+CREATE TYPE "RoadmapNodeStatus" AS ENUM ('DONE', 'IN_PROGRESS', 'SKIP');
+
+-- CreateEnum
+CREATE TYPE "AIContentType" AS ENUM ('ROADMAP', 'COURSE', 'GUIDE', 'QUIZ');
+
+-- CreateEnum
+CREATE TYPE "AIChatRole" AS ENUM ('USER', 'ASSISTANT');
+
+-- CreateEnum
+CREATE TYPE "AIOperationType" AS ENUM ('GENERATION', 'CHAT');
+
+-- CreateEnum
+CREATE TYPE "ProjectDifficulty" AS ENUM ('BEGINNER', 'INTERMEDIATE', 'ADVANCED');
+
+-- CreateEnum
+CREATE TYPE "ProjectStatus" AS ENUM ('DRAFT', 'PUBLISHED', 'ARCHIVED');
+
+-- CreateEnum
+CREATE TYPE "ProjectType" AS ENUM ('FRONTEND', 'BACKEND', 'FULL_STACK', 'API', 'MOBILE', 'OTHER');
+
+-- CreateEnum
+CREATE TYPE "ProjectSubmissionStatus" AS ENUM ('STARTED', 'SUBMITTED');
+
+-- CreateEnum
+CREATE TYPE "VoteType" AS ENUM ('UPVOTE', 'DOWNVOTE');
 
 -- CreateTable
 CREATE TABLE "tracks" (
@@ -55,12 +82,13 @@ CREATE TABLE "badge_definitions" (
 CREATE TABLE "users" (
     "id" TEXT NOT NULL,
     "email" TEXT NOT NULL,
-    "password" TEXT NOT NULL,
+    "password" TEXT,
     "firstName" TEXT NOT NULL,
     "lastName" TEXT NOT NULL,
     "avatar" TEXT,
     "role" "Role" NOT NULL DEFAULT 'STUDENT',
     "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "googleId" TEXT,
     "resetToken" TEXT,
     "resetTokenExpiry" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -85,6 +113,7 @@ CREATE TABLE "student_profiles" (
     "aiCheatSheet" TEXT,
     "aiRecommendations" JSONB,
     "isVisibleToRecruiters" BOOLEAN NOT NULL DEFAULT false,
+    "accountTier" TEXT NOT NULL DEFAULT 'FREE',
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -400,6 +429,55 @@ CREATE TABLE "submissions" (
 );
 
 -- CreateTable
+CREATE TABLE "roadmaps" (
+    "id" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "description" TEXT,
+    "type" TEXT NOT NULL DEFAULT 'role',
+    "nodes" JSONB NOT NULL,
+    "edges" JSONB NOT NULL,
+    "questions" JSONB,
+    "relatedRoadmaps" TEXT[],
+    "aiCourses" TEXT[],
+    "seo" JSONB,
+    "isPublished" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "roadmaps_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "roadmap_node_contents" (
+    "id" TEXT NOT NULL,
+    "roadmapId" TEXT NOT NULL,
+    "nodeId" TEXT NOT NULL,
+    "description" TEXT,
+    "resources" JSONB,
+    "lessonPacks" JSONB,
+    "videos" JSONB,
+    "paidResources" JSONB,
+    "contributionUrl" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "roadmap_node_contents_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "roadmap_progress" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "roadmapId" TEXT NOT NULL,
+    "nodeId" TEXT NOT NULL,
+    "status" "RoadmapNodeStatus" NOT NULL,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "roadmap_progress_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "shortlists" (
     "id" TEXT NOT NULL,
     "recruiterId" TEXT NOT NULL,
@@ -411,6 +489,147 @@ CREATE TABLE "shortlists" (
     CONSTRAINT "shortlists_pkey" PRIMARY KEY ("id")
 );
 
+-- CreateTable
+CREATE TABLE "ai_generated_content" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "contentType" "AIContentType" NOT NULL,
+    "title" TEXT NOT NULL,
+    "description" TEXT NOT NULL,
+    "content" JSONB NOT NULL,
+    "isPublic" BOOLEAN NOT NULL DEFAULT false,
+    "viewCount" INTEGER NOT NULL DEFAULT 0,
+    "copyCount" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "ai_generated_content_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ai_chat_messages" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "contentId" TEXT NOT NULL,
+    "role" "AIChatRole" NOT NULL,
+    "message" TEXT NOT NULL,
+    "tokens" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ai_chat_messages_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ai_content_progress" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "contentId" TEXT NOT NULL,
+    "completionPercentage" INTEGER NOT NULL DEFAULT 0,
+    "completedSections" JSONB NOT NULL DEFAULT '[]',
+    "lastUpdatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ai_content_progress_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ai_usage_tracking" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "month" TEXT NOT NULL,
+    "generationsUsed" INTEGER NOT NULL DEFAULT 0,
+    "chatMessagesUsed" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "ai_usage_tracking_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ai_cost_tracking" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "operationType" "AIOperationType" NOT NULL,
+    "model" TEXT NOT NULL,
+    "promptTokens" INTEGER NOT NULL,
+    "completionTokens" INTEGER NOT NULL,
+    "estimatedCost" DOUBLE PRECISION NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ai_cost_tracking_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ai_daily_usage_tracking" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "date" TEXT NOT NULL,
+    "generationsUsed" INTEGER NOT NULL DEFAULT 0,
+    "chatMessagesUsed" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "ai_daily_usage_tracking_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ai_content_filter_log" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "contentType" TEXT NOT NULL,
+    "textExcerpt" TEXT NOT NULL,
+    "matchedTerms" JSONB NOT NULL,
+    "category" TEXT NOT NULL,
+    "blockedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ai_content_filter_log_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "roadmap_projects" (
+    "id" TEXT NOT NULL,
+    "roadmapId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "description" TEXT NOT NULL,
+    "requirements" TEXT NOT NULL,
+    "submissionSteps" TEXT[],
+    "projectType" "ProjectType" NOT NULL,
+    "difficulty" "ProjectDifficulty" NOT NULL,
+    "status" "ProjectStatus" NOT NULL DEFAULT 'DRAFT',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "roadmap_projects_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "user_projects" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "projectId" TEXT NOT NULL,
+    "status" "ProjectSubmissionStatus" NOT NULL DEFAULT 'STARTED',
+    "startedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "submittedAt" TIMESTAMP(3),
+    "solutionUrl" TEXT,
+    "upvotes" INTEGER NOT NULL DEFAULT 0,
+    "downvotes" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "user_projects_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "project_votes" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "userProjectId" TEXT NOT NULL,
+    "voteType" "VoteType" NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "project_votes_pkey" PRIMARY KEY ("id")
+);
+
 -- CreateIndex
 CREATE UNIQUE INDEX "tracks_slug_key" ON "tracks"("slug");
 
@@ -419,6 +638,9 @@ CREATE UNIQUE INDEX "badge_definitions_name_key" ON "badge_definitions"("name");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "users_googleId_key" ON "users"("googleId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "users_resetToken_key" ON "users"("resetToken");
@@ -457,7 +679,88 @@ CREATE UNIQUE INDEX "course_certificates_userId_topicId_key" ON "course_certific
 CREATE UNIQUE INDEX "submissions_assignmentId_studentId_key" ON "submissions"("assignmentId", "studentId");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "roadmaps_slug_key" ON "roadmaps"("slug");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "roadmap_node_contents_roadmapId_nodeId_key" ON "roadmap_node_contents"("roadmapId", "nodeId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "roadmap_progress_userId_roadmapId_nodeId_key" ON "roadmap_progress"("userId", "roadmapId", "nodeId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "shortlists_recruiterId_studentId_key" ON "shortlists"("recruiterId", "studentId");
+
+-- CreateIndex
+CREATE INDEX "ai_generated_content_userId_createdAt_idx" ON "ai_generated_content"("userId", "createdAt" DESC);
+
+-- CreateIndex
+CREATE INDEX "ai_generated_content_contentType_idx" ON "ai_generated_content"("contentType");
+
+-- CreateIndex
+CREATE INDEX "ai_generated_content_isPublic_createdAt_idx" ON "ai_generated_content"("isPublic", "createdAt" DESC);
+
+-- CreateIndex
+CREATE INDEX "ai_chat_messages_contentId_createdAt_idx" ON "ai_chat_messages"("contentId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "ai_chat_messages_userId_createdAt_idx" ON "ai_chat_messages"("userId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "ai_content_progress_userId_idx" ON "ai_content_progress"("userId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ai_content_progress_userId_contentId_key" ON "ai_content_progress"("userId", "contentId");
+
+-- CreateIndex
+CREATE INDEX "ai_usage_tracking_userId_month_idx" ON "ai_usage_tracking"("userId", "month");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ai_usage_tracking_userId_month_key" ON "ai_usage_tracking"("userId", "month");
+
+-- CreateIndex
+CREATE INDEX "ai_cost_tracking_userId_createdAt_idx" ON "ai_cost_tracking"("userId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "ai_cost_tracking_createdAt_idx" ON "ai_cost_tracking"("createdAt");
+
+-- CreateIndex
+CREATE INDEX "ai_daily_usage_tracking_userId_date_idx" ON "ai_daily_usage_tracking"("userId", "date");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ai_daily_usage_tracking_userId_date_key" ON "ai_daily_usage_tracking"("userId", "date");
+
+-- CreateIndex
+CREATE INDEX "ai_content_filter_log_userId_blockedAt_idx" ON "ai_content_filter_log"("userId", "blockedAt");
+
+-- CreateIndex
+CREATE INDEX "ai_content_filter_log_blockedAt_idx" ON "ai_content_filter_log"("blockedAt");
+
+-- CreateIndex
+CREATE INDEX "roadmap_projects_roadmapId_idx" ON "roadmap_projects"("roadmapId");
+
+-- CreateIndex
+CREATE INDEX "roadmap_projects_status_idx" ON "roadmap_projects"("status");
+
+-- CreateIndex
+CREATE INDEX "roadmap_projects_difficulty_idx" ON "roadmap_projects"("difficulty");
+
+-- CreateIndex
+CREATE INDEX "roadmap_projects_projectType_idx" ON "roadmap_projects"("projectType");
+
+-- CreateIndex
+CREATE INDEX "user_projects_projectId_status_idx" ON "user_projects"("projectId", "status");
+
+-- CreateIndex
+CREATE INDEX "user_projects_userId_idx" ON "user_projects"("userId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "user_projects_userId_projectId_key" ON "user_projects"("userId", "projectId");
+
+-- CreateIndex
+CREATE INDEX "project_votes_userProjectId_idx" ON "project_votes"("userProjectId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "project_votes_userId_userProjectId_key" ON "project_votes"("userId", "userProjectId");
 
 -- AddForeignKey
 ALTER TABLE "student_profiles" ADD CONSTRAINT "student_profiles_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -562,5 +865,55 @@ ALTER TABLE "submissions" ADD CONSTRAINT "submissions_studentId_fkey" FOREIGN KE
 ALTER TABLE "submissions" ADD CONSTRAINT "submissions_reviewedById_fkey" FOREIGN KEY ("reviewedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "roadmap_node_contents" ADD CONSTRAINT "roadmap_node_contents_roadmapId_fkey" FOREIGN KEY ("roadmapId") REFERENCES "roadmaps"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "roadmap_progress" ADD CONSTRAINT "roadmap_progress_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "roadmap_progress" ADD CONSTRAINT "roadmap_progress_roadmapId_fkey" FOREIGN KEY ("roadmapId") REFERENCES "roadmaps"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "shortlists" ADD CONSTRAINT "shortlists_recruiterId_fkey" FOREIGN KEY ("recruiterId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
+-- AddForeignKey
+ALTER TABLE "ai_generated_content" ADD CONSTRAINT "ai_generated_content_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_chat_messages" ADD CONSTRAINT "ai_chat_messages_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_chat_messages" ADD CONSTRAINT "ai_chat_messages_contentId_fkey" FOREIGN KEY ("contentId") REFERENCES "ai_generated_content"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_content_progress" ADD CONSTRAINT "ai_content_progress_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_content_progress" ADD CONSTRAINT "ai_content_progress_contentId_fkey" FOREIGN KEY ("contentId") REFERENCES "ai_generated_content"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_usage_tracking" ADD CONSTRAINT "ai_usage_tracking_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_cost_tracking" ADD CONSTRAINT "ai_cost_tracking_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_daily_usage_tracking" ADD CONSTRAINT "ai_daily_usage_tracking_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_content_filter_log" ADD CONSTRAINT "ai_content_filter_log_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "roadmap_projects" ADD CONSTRAINT "roadmap_projects_roadmapId_fkey" FOREIGN KEY ("roadmapId") REFERENCES "roadmaps"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "user_projects" ADD CONSTRAINT "user_projects_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "user_projects" ADD CONSTRAINT "user_projects_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "roadmap_projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "project_votes" ADD CONSTRAINT "project_votes_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "project_votes" ADD CONSTRAINT "project_votes_userProjectId_fkey" FOREIGN KEY ("userProjectId") REFERENCES "user_projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;

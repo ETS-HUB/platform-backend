@@ -84,6 +84,9 @@ model User {
   // Recruiter shortlists
   shortlists      Shortlist[]
 
+  // Roadmap progress
+  roadmapProgress RoadmapProgress[]
+
   // Lesson progress
   lessonProgress  LessonProgress[]
 
@@ -108,6 +111,19 @@ model User {
 
   // Certificates
   courseCertificates  CourseCertificate[]
+
+  // AI Study Buddy relations
+  aiGeneratedContent AIGeneratedContent[] @relation("AIGeneratedContent")
+  aiChatMessages     AIChatMessage[]      @relation("AIChatMessages")
+  aiContentProgress  AIContentProgress[]  @relation("AIContentProgress")
+  aiUsageTracking    AIUsageTracking[]    @relation("AIUsageTracking")
+  aiCostTracking     AICostTracking[]     @relation("AICostTracking")
+  aiDailyUsageTracking AIDailyUsageTracking[] @relation("AIDailyUsageTracking")
+  aiContentFilterLog   AIContentFilterLog[]   @relation("AIContentFilterLog")
+
+  // Roadmap Projects relations
+  userProjects   UserProject[]  @relation("UserProjects")
+  projectVotes   ProjectVote[]  @relation("ProjectVotes")
 
   @@map("users")
 }
@@ -136,6 +152,9 @@ model StudentProfile {
 
   // Visibility
   isVisibleToRecruiters Boolean   @default(false)
+
+  // Account tier for AI Study Buddy
+  accountTier   String    @default("FREE") // 'FREE' or 'PREMIUM'
 
   // Badges
   badges          Badge[]
@@ -581,7 +600,68 @@ model Submission {
   @@map("submissions")
 }
 
-// ============== RECRUITER ==============
+// ============== ROADMAPS ==============
+
+enum RoadmapNodeStatus {
+  DONE
+  IN_PROGRESS
+  SKIP
+}
+
+model Roadmap {
+  id              String   @id @default(uuid())
+  slug            String   @unique
+  title           String
+  description     String?
+  type            String   @default("role")  // role, skill, other
+  nodes           Json     // React Flow nodes array
+  edges           Json     // React Flow edges array
+  questions       Json?    // FAQ + main article (ProseMirror/TipTap JSON)
+  relatedRoadmaps String[] // slugs of related roadmaps
+  aiCourses       String[] // suggested course names
+  seo             Json?    // { title, description, keywords }
+  isPublished     Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  nodeStatuses    RoadmapProgress[]
+  nodeContents    RoadmapNodeContent[]
+  projects        RoadmapProject[]
+
+  @@map("roadmaps")
+}
+
+model RoadmapNodeContent {
+  id              String   @id @default(uuid())
+  roadmapId       String
+  roadmap         Roadmap  @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  nodeId          String   // matches node.id in the React Flow JSON
+  description     String?  @db.Text // Markdown content
+  resources       Json?    // Array of { type, title, url }
+  lessonPacks     Json?    // Array of lesson pack objects
+  videos          Json?    // Array of video objects
+  paidResources   Json?    // Array of paid resource objects
+  contributionUrl String?  // GitHub contribution link
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([roadmapId, nodeId])
+  @@map("roadmap_node_contents")
+}
+
+model RoadmapProgress {
+  id         String            @id @default(uuid())
+  userId     String
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roadmapId  String
+  roadmap    Roadmap           @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  nodeId     String            // matches node.id in the React Flow JSON
+  status     RoadmapNodeStatus
+  updatedAt  DateTime          @updatedAt @default(now())
+
+  @@unique([userId, roadmapId, nodeId])
+  @@map("roadmap_progress")
+}
 
 model Shortlist {
   id          String   @id @default(uuid())
@@ -594,4 +674,264 @@ model Shortlist {
 
   @@unique([recruiterId, studentId])
   @@map("shortlists")
+}
+
+// ============== AI STUDY BUDDY ==============
+
+enum AIContentType {
+  ROADMAP
+  COURSE
+  GUIDE
+  QUIZ
+}
+
+enum AIChatRole {
+  USER
+  ASSISTANT
+}
+
+enum AIOperationType {
+  GENERATION
+  CHAT
+}
+
+// Main table for AI-generated content
+model AIGeneratedContent {
+  id          String        @id @default(uuid())
+  userId      String
+  user        User          @relation("AIGeneratedContent", fields: [userId], references: [id], onDelete: Cascade)
+
+  contentType AIContentType
+  title       String
+  description String        @db.Text
+  content     Json          // Structured content body
+
+  isPublic    Boolean       @default(false)
+  viewCount   Int           @default(0)
+  copyCount   Int           @default(0)
+
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  // Relations
+  chatMessages AIChatMessage[]
+  progress     AIContentProgress[]
+
+  // Indexes for performance
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([contentType])
+  @@index([isPublic, createdAt(sort: Desc)])
+  @@map("ai_generated_content")
+}
+
+// Chat messages for AI tutor conversations
+model AIChatMessage {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation("AIChatMessages", fields: [userId], references: [id], onDelete: Cascade)
+
+  contentId String
+  content   AIGeneratedContent @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  role      AIChatRole
+  message   String   @db.Text
+  tokens    Int      @default(0) // token count for this message
+
+  createdAt DateTime @default(now())
+
+  @@index([contentId, createdAt])
+  @@index([userId, createdAt])
+  @@map("ai_chat_messages")
+}
+
+// Progress tracking for generated content
+model AIContentProgress {
+  id                  String   @id @default(uuid())
+  userId              String
+  user                User     @relation("AIContentProgress", fields: [userId], references: [id], onDelete: Cascade)
+
+  contentId           String
+  content             AIGeneratedContent @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  completionPercentage Int     @default(0) // 0-100
+  completedSections    Json    @default("[]") // Array of completed section IDs/names
+
+  lastUpdatedAt       DateTime @updatedAt @default(now())
+
+  @@unique([userId, contentId])
+  @@index([userId])
+  @@map("ai_content_progress")
+}
+
+// Monthly usage tracking per user
+model AIUsageTracking {
+  id               String   @id @default(uuid())
+  userId           String
+  user             User     @relation("AIUsageTracking", fields: [userId], references: [id], onDelete: Cascade)
+
+  month            String   // Format: 'YYYY-MM' (e.g., '2025-01')
+  generationsUsed  Int      @default(0)
+  chatMessagesUsed Int      @default(0)
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([userId, month])
+  @@index([userId, month])
+  @@map("ai_usage_tracking")
+}
+
+// Cost tracking for AI operations
+model AICostTracking {
+  id               String          @id @default(uuid())
+  userId           String
+  user             User            @relation("AICostTracking", fields: [userId], references: [id], onDelete: Cascade)
+
+  operationType    AIOperationType
+  model            String          // 'gpt-4o-mini', 'gpt-4o'
+  promptTokens     Int
+  completionTokens Int
+  estimatedCost    Float           // in USD
+
+  createdAt        DateTime        @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("ai_cost_tracking")
+}
+
+// Daily usage tracking per user (for atomic daily limit enforcement)
+model AIDailyUsageTracking {
+  id               String   @id @default(uuid())
+  userId           String
+  user             User     @relation("AIDailyUsageTracking", fields: [userId], references: [id], onDelete: Cascade)
+
+  date             String   // Format: 'YYYY-MM-DD' (e.g., '2025-01-15')
+  generationsUsed  Int      @default(0)
+  chatMessagesUsed Int      @default(0)
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId, date])
+  @@map("ai_daily_usage_tracking")
+}
+
+// Content filter log for blocked content audit trail
+model AIContentFilterLog {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation("AIContentFilterLog", fields: [userId], references: [id], onDelete: Cascade)
+
+  contentType  String
+  textExcerpt  String   @db.Text
+  matchedTerms Json
+  category     String
+  blockedAt    DateTime @default(now())
+
+  @@index([userId, blockedAt])
+  @@index([blockedAt])
+  @@map("ai_content_filter_log")
+}
+
+// ============== ROADMAP PROJECTS ==============
+
+enum ProjectDifficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum ProjectStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ProjectType {
+  FRONTEND
+  BACKEND
+  FULL_STACK
+  API
+  MOBILE
+  OTHER
+}
+
+enum ProjectSubmissionStatus {
+  STARTED
+  SUBMITTED
+}
+
+enum VoteType {
+  UPVOTE
+  DOWNVOTE
+}
+
+model RoadmapProject {
+  id              String            @id @default(uuid())
+  roadmapId       String
+  roadmap         Roadmap           @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+
+  title           String
+  description     String            @db.Text
+  requirements    String            @db.Text
+  submissionSteps String[]
+  projectType     ProjectType
+  difficulty      ProjectDifficulty
+  status          ProjectStatus     @default(DRAFT)
+
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  userProjects    UserProject[]
+
+  @@index([roadmapId])
+  @@index([status])
+  @@index([difficulty])
+  @@index([projectType])
+  @@map("roadmap_projects")
+}
+
+model UserProject {
+  id           String           @id @default(uuid())
+  userId       String
+  user         User             @relation("UserProjects", fields: [userId], references: [id], onDelete: Cascade)
+  projectId    String
+  project      RoadmapProject   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  status       ProjectSubmissionStatus @default(STARTED)
+  startedAt    DateTime         @default(now())
+  submittedAt  DateTime?
+  solutionUrl  String?
+
+  upvotes      Int              @default(0)
+  downvotes    Int              @default(0)
+
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  votes        ProjectVote[]
+
+  @@unique([userId, projectId])
+  @@index([projectId, status])
+  @@index([userId])
+  @@map("user_projects")
+}
+
+model ProjectVote {
+  id            String       @id @default(uuid())
+  userId        String
+  user          User         @relation("ProjectVotes", fields: [userId], references: [id], onDelete: Cascade)
+  userProjectId String
+  userProject   UserProject  @relation(fields: [userProjectId], references: [id], onDelete: Cascade)
+
+  voteType      VoteType
+
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@unique([userId, userProjectId])
+  @@index([userProjectId])
+  @@map("project_votes")
 }

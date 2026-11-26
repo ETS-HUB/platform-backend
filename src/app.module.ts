@@ -21,6 +21,8 @@ import { CertificatesModule } from './certificates/certificates.module';
 import { TracksModule } from './tracks/tracks.module';
 import { LeaderboardModule } from './leaderboard/leaderboard.module';
 import { TutorModule } from './tutor/tutor.module';
+import { RoadmapModule } from './roadmap/roadmap.module';
+import { ProjectsModule } from './projects/projects.module';
 
 @Module({
   imports: [
@@ -46,6 +48,8 @@ import { TutorModule } from './tutor/tutor.module';
     TracksModule,
     LeaderboardModule,
     TutorModule,
+    RoadmapModule,
+    ProjectsModule,
   ],
 })
 export class AppModule {}
